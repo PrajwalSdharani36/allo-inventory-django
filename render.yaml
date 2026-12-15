@@ -8,11 +8,13 @@ services:
     plan: free
     region: singapore
     branch: main
-    # Free instances have no pre-deploy step, so migrations run in the build.
+    # Free instances have no pre-deploy step or shell, so migrations (and a
+    # first-deploy-only seed) run in the build.
     buildCommand: >-
       pip install -r requirements.txt &&
       python manage.py collectstatic --noinput &&
-      python manage.py migrate --noinput
+      python manage.py migrate --noinput &&
+      python manage.py seed --if-empty
     startCommand: gunicorn config.wsgi --workers 2 --threads 4 --timeout 60 --bind 0.0.0.0:$PORT
     healthCheckPath: /api/health
     autoDeploy: true

@@ -64,3 +64,17 @@ def test_seed_command_matches_original_data(stock, make_reservation):
 def test_schema_and_docs_are_served(api):
     assert api.get("/api/schema").status_code == 200
     assert api.get("/api/docs").status_code == 200
+
+
+def test_seed_if_empty_never_wipes_existing_data(stock, make_reservation):
+    make_reservation(stock)
+    out = StringIO()
+    call_command("seed", "--if-empty", stdout=out)
+    assert "skipping" in out.getvalue()
+    assert Reservation.objects.count() == 1
+    assert Product.objects.count() == 1
+
+
+def test_seed_if_empty_seeds_a_fresh_database(db):
+    call_command("seed", "--if-empty", stdout=StringIO())
+    assert Product.objects.count() == 5

@@ -62,8 +62,18 @@ STOCK = {
 class Command(BaseCommand):
     help = "Wipe all inventory data and load the demo catalogue (same data as the original seed)."
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--if-empty",
+            action="store_true",
+            help="Only seed when there are no products yet (safe to run on every deploy).",
+        )
+
     @transaction.atomic
     def handle(self, *args, **options):
+        if options["if_empty"] and Product.objects.exists():
+            self.stdout.write("Products already exist; skipping seed.")
+            return
         self.stdout.write("Seeding database...")
         Reservation.objects.all().delete()
         Stock.objects.all().delete()
