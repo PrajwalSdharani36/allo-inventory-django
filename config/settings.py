@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "rest_framework",
     "drf_spectacular",
+    "drf_spectacular_sidecar",  # self-hosted Swagger UI assets (no CDN)
     "inventory",
 ]
 
@@ -137,6 +138,18 @@ SPECTACULAR_SETTINGS = {
     ),
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "TAGS": [
+        {"name": "catalogue", "description": "Products, warehouses and live availability"},
+        {"name": "reservations", "description": "Reserve, confirm and release stock"},
+        {"name": "cron", "description": "Housekeeping"},
+    ],
+    # Lets the Swagger "Authorize" button send `Authorization: Bearer <CRON_SECRET>`.
+    "APPEND_COMPONENTS": {
+        "securitySchemes": {"CronSecret": {"type": "http", "scheme": "bearer"}}
+    },
+    "SWAGGER_UI_SETTINGS": {"persistAuthorization": True},
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
 }
 
 if not DEBUG:

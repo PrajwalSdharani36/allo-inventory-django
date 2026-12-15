@@ -1,6 +1,7 @@
 Django==6.1.4
 djangorestframework==3.18.3
 drf-spectacular==0.30.0
+drf-spectacular-sidecar==2026.10.1
 django-environ==0.14.0
 psycopg[binary]==3.3.10
 redis==8.2.1

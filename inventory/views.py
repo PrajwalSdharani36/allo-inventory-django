@@ -174,6 +174,7 @@ class CronExpireView(APIView):
         summary="Release expired PENDING reservations (housekeeping)",
         description="Requires `Authorization: Bearer <CRON_SECRET>`. Fails closed if CRON_SECRET is not set.",
         responses={200: CronExpireResponseSerializer, 401: ERR},
+        auth=[{"CronSecret": []}],
         tags=["cron"],
     )
     def get(self, request):
