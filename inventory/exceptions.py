@@ -56,6 +56,13 @@ class LockContention(ServiceError):
         )
 
 
+class IdempotencyKeyReused(ServiceError):
+    status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
+
+    def __init__(self):
+        super().__init__("Idempotency-Key was already used with a different request")
+
+
 class InvalidRequest(ServiceError):
     status_code = status.HTTP_400_BAD_REQUEST
 
