@@ -18,7 +18,7 @@ traffic the API never sells more units than exist.
 - Atomic **multi-item cart reservations** with deadlock-free global lock ordering.
 - **Idempotency-Key** support with request fingerprinting (replays get `X-Idempotent-Replayed`, misuse gets 422).
 - Lazy expiry: correctness never depends on the cron.
-- 74 tests at 95% coverage, ruff lint and format, a Docker image, and GitHub Actions CI (tests on Python 3.12 and 3.13, a Docker load test, a gitleaks secret scan).
+- 82 tests at 95% coverage, ruff lint and format, a Docker image, and GitHub Actions CI (tests on Python 3.12 and 3.13, a Docker load test, a gitleaks secret scan).
 
 ---
 
@@ -171,7 +171,7 @@ To run the API itself in a container too: `docker compose --profile app up -d --
 ## Tests
 
 ```powershell
-pytest --cov                          # 74 tests, 95% coverage; needs the compose services running
+pytest --cov                          # 82 tests, 95% coverage; needs the compose services running
 ruff check . ; ruff format --check .  # lint + formatting
 ```
 
