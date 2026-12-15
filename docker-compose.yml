@@ -23,5 +23,24 @@ services:
       interval: 5s
       retries: 10
 
+  # Optional: the API itself in a container.
+  #   docker compose --profile app up -d --build
+  app:
+    profiles: ["app"]
+    build: .
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/allo
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: local-docker-only
+      CRON_SECRET: local-docker-only
+      DEBUG: "False"
+      ALLOWED_HOSTS: localhost,127.0.0.1
+    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi --workers 2 --threads 4 --bind 0.0.0.0:8000"
+    ports:
+      - "8000:8000"
+
 volumes:
   pgdata:
