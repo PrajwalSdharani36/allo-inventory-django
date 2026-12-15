@@ -16,6 +16,15 @@ _seq = itertools.count()
 
 
 @pytest.fixture(autouse=True)
+def plain_static_storage(settings):
+    # The manifest storage needs `collectstatic` first; tests don't run it.
+    settings.STORAGES = {
+        **settings.STORAGES,
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    }
+
+
+@pytest.fixture(autouse=True)
 def redis_db(settings):
     settings.REDIS_URL = TEST_REDIS_URL
     settings.CRON_SECRET = "test-cron-secret"
