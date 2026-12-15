@@ -22,3 +22,6 @@ staticfiles/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Redis local dump
+dump.rdb

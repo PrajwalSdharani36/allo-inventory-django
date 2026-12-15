@@ -230,6 +230,21 @@ Cleanup  : released 2 reservation(s)
 Without retries, Layer 1 turns away 98 of the 100 requests in 0.19 s before they reach Postgres.
 With retries, exactly the 5 remaining units sell. Either way there are 0 oversells.
 
+The same load test runs **in CI on every push** against the production Docker image (gunicorn,
+4 workers) with Postgres 16 + Redis 7. Output from
+[CI run #2](https://github.com/PrajwalSdharani36/allo-inventory-django/actions/runs/49575533730):
+
+```
+Firing   : 100 concurrent reserve requests (quantity 1 each, retries on 429: 20)
+Elapsed  : 2.53s
+201 successes : 5
+409 sold out  : 95
+429 contention: 0 final (762 429 responses seen incl. retried)
+other         : 0
+After    : total=5 reserved=5 available=0 (expected 0)
+OVERSELLS     : 0
+```
+
 _LIVE_LOAD_TEST_
 
 ## Deployment (all free tiers)
