@@ -5,6 +5,17 @@ on:
   pull_request:
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install ruff==0.17.7
+      - run: ruff check .
+      - run: ruff format --check .
+
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -56,15 +67,72 @@ jobs:
       - name: OpenAPI schema is valid
         run: python manage.py spectacular --validate --fail-on-warn --file /tmp/schema.yml
       - run: python manage.py seed
-      - name: Tests (incl. Postgres + Redis concurrency tests)
-        run: pytest -v
+      - name: Tests (incl. Postgres + Redis concurrency tests), coverage >= 90%
+        run: pytest -v --cov --cov-report=term --cov-fail-under=90
+
+  docker-load-test:
+    # Build the production image, run it against real Postgres + Redis and
+    # fire the concurrency load test at it. Fails on any oversell.
+    runs-on: ubuntu-latest
+    needs: test
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: allo
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Build image
+        run: docker build -t allo-inventory-django .
+      - name: Migrate, seed and start the container
+        run: |
+          ENV="-e DATABASE_URL=postgres://postgres:postgres@localhost:5432/allo -e REDIS_URL=redis://localhost:6379/0
+               -e SECRET_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(50))') -e CRON_SECRET=ci -e DEBUG=False"
+          docker run --rm --network host $ENV allo-inventory-django python manage.py migrate --noinput
+          docker run --rm --network host $ENV allo-inventory-django python manage.py seed
+          docker run -d --name api --network host $ENV -e WEB_CONCURRENCY=4 allo-inventory-django
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/api/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8000/api/docs > /dev/null
+      - name: Load test - 100 concurrent requests for the last 5 units (no retries)
+        run: python scripts/load_test.py
+      - name: Load test - with retries
+        run: python scripts/load_test.py --retries 20
+      - name: Container logs
+        if: always()
+        run: docker logs api 2>&1 | tail -50
 
   secret-scan:
+    # Full-history scan with the gitleaks CLI. (gitleaks-action scans
+    # "<first commit>^..HEAD", which fails on a repository's very first push.)
     runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install gitleaks (checksum verified)
+        run: |
+          base=https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}
+          tarball=gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz
+          curl -sSfLO "$base/$tarball"
+          curl -sSfLO "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          sha256sum --check --ignore-missing "gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          tar xzf "$tarball" gitleaks
+      - name: Scan every commit
+        run: ./gitleaks git --redact --verbose --exit-code 1 .
