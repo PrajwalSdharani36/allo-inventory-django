@@ -67,6 +67,16 @@ class CreateReservationSerializer(serializers.Serializer):
     )
 
 
+class BatchReservationSerializer(serializers.Serializer):
+    items = CreateReservationSerializer(many=True, allow_empty=False, max_length=20)
+
+    def validate_items(self, items):
+        pairs = [(i["productId"], i["warehouseId"]) for i in items]
+        if len(pairs) != len(set(pairs)):
+            raise serializers.ValidationError("Each product/warehouse pair may appear only once")
+        return items
+
+
 # --------------------------------------------------------------------------
 # Output
 # --------------------------------------------------------------------------
@@ -112,6 +122,10 @@ class ReservationSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=["PENDING", "CONFIRMED", "RELEASED"])
     expiresAt = JsDateTimeField(source="expires_at")
     createdAt = JsDateTimeField(source="created_at")
+
+
+class BatchReservationResponseSerializer(serializers.Serializer):
+    reservations = ReservationSerializer(many=True)
 
 
 class ConfirmResponseSerializer(serializers.Serializer):

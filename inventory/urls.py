@@ -6,6 +6,7 @@ urlpatterns = [
     path("products", views.ProductListView.as_view(), name="products"),
     path("warehouses", views.WarehouseListView.as_view(), name="warehouses"),
     path("reservations", views.ReservationCreateView.as_view(), name="reservation-create"),
+    path("reservations/batch", views.ReservationBatchView.as_view(), name="reservation-batch"),
     path("reservations/<str:reservation_id>", views.ReservationDetailView.as_view(), name="reservation-detail"),
     path(
         "reservations/<str:reservation_id>/confirm",

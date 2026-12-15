@@ -27,12 +27,19 @@ from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import F, Prefetch, Sum
+from django.db.models import F, Prefetch, Q, Sum
 from django.utils import timezone
 
-from .exceptions import Conflict, Expired, InsufficientStock, LockContention, NotFound
+from .exceptions import (
+    Conflict,
+    Expired,
+    IdempotencyKeyReused,
+    InsufficientStock,
+    LockContention,
+    NotFound,
+)
 from .models import Product, Reservation, Stock, Warehouse
-from .redis_client import LockNotAcquired, redis_lock
+from .redis_client import LockNotAcquired, redis_lock, redis_locks
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +150,13 @@ def _find_by_idempotency_key(key: str | None) -> Reservation | None:
     return Reservation.objects.select_related("product", "warehouse").filter(idempotency_key=key).first()
 
 
+def _replay(existing: Reservation, product_id: str, warehouse_id: str, quantity: int) -> ReserveResult:
+    """Replay a stored reservation, but only for the same request."""
+    if (existing.product_id, existing.warehouse_id, existing.quantity) != (product_id, warehouse_id, quantity):
+        raise IdempotencyKeyReused()
+    return ReserveResult(existing, replayed=True)
+
+
 def create_reservation(
     product_id: str,
     warehouse_id: str,
@@ -160,10 +174,10 @@ def create_reservation(
     """
     existing = _find_by_idempotency_key(idempotency_key)
     if existing is not None:
-        return ReserveResult(existing, replayed=True)
+        return _replay(existing, product_id, warehouse_id, quantity)
 
     try:
-        with redis_lock(f"reserve:{product_id}:{warehouse_id}", settings.LOCK_TTL_MS):
+        with redis_lock(_lock_name(product_id, warehouse_id), settings.LOCK_TTL_MS):
             return _create_reservation_locked(product_id, warehouse_id, quantity, idempotency_key)
     except LockNotAcquired:
         raise LockContention(retry_after_seconds=1) from None
@@ -172,8 +186,12 @@ def create_reservation(
         # lock and won. Replay its result instead of failing.
         existing = _find_by_idempotency_key(idempotency_key)
         if existing is not None:
-            return ReserveResult(existing, replayed=True)
+            return _replay(existing, product_id, warehouse_id, quantity)
         raise
+
+
+def _lock_name(product_id: str, warehouse_id: str) -> str:
+    return f"reserve:{product_id}:{warehouse_id}"
 
 
 def _create_reservation_locked(
@@ -197,7 +215,7 @@ def _create_reservation_locked(
 
         existing = _find_by_idempotency_key(idempotency_key)
         if existing is not None:
-            return ReserveResult(existing, replayed=True)
+            return _replay(existing, product_id, warehouse_id, quantity)
 
         available = stock.total_units - actively_reserved_units(product_id, warehouse_id, now)
         if available < quantity:
@@ -213,6 +231,136 @@ def _create_reservation_locked(
         )
     logger.info("Reserved %s x%s at %s -> %s", product_id, quantity, warehouse_id, reservation.id)
     return ReserveResult(reservation, replayed=False)
+
+
+# --------------------------------------------------------------------------
+# Multi-item (cart) reservations
+# --------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class CartItem:
+    product_id: str
+    warehouse_id: str
+    quantity: int
+
+
+@dataclass(frozen=True)
+class BatchReserveResult:
+    reservations: list[Reservation]
+    replayed: bool
+
+
+def _batch_key(idempotency_key: str, index: int) -> str:
+    return f"batch:{idempotency_key}:{index}"
+
+
+def _find_batch(idempotency_key: str | None, items: list[CartItem]) -> BatchReserveResult | None:
+    if not idempotency_key:
+        return None
+    keys = [_batch_key(idempotency_key, i) for i in range(len(items))]
+    # One extra key: if it exists, the key was first used for a longer cart.
+    probe = [*keys, _batch_key(idempotency_key, len(items))]
+    found = {
+        r.idempotency_key: r
+        for r in Reservation.objects.select_related("product", "warehouse").filter(idempotency_key__in=probe)
+    }
+    if not found:
+        return None
+    ordered = [found.get(k) for k in keys]
+    if len(found) != len(items) or any(
+        r is None or (r.product_id, r.warehouse_id, r.quantity) != (i.product_id, i.warehouse_id, i.quantity)
+        for r, i in zip(ordered, items)
+    ):
+        raise IdempotencyKeyReused()
+    return BatchReserveResult(ordered, replayed=True)
+
+
+def create_batch_reservation(items: list[CartItem], idempotency_key: str | None = None) -> BatchReserveResult:
+    """Reserve every line of a cart, or nothing at all.
+
+    A quick-commerce order usually has several items, so a partial hold is
+    worse than none: the customer can't check out, and the held units are
+    blocked for everyone else until they expire.
+
+    Deadlock safety: two carts that share items, say [A, B] and [B, A],
+    must never wait on each other. Both layers therefore take their locks in
+    one global order, sorted by (product_id, warehouse_id) for Redis and by
+    Stock.id for the row locks.
+    """
+    existing = _find_batch(idempotency_key, items)
+    if existing is not None:
+        return existing
+
+    names = sorted({_lock_name(i.product_id, i.warehouse_id) for i in items})
+    try:
+        with redis_locks(names, settings.LOCK_TTL_MS):
+            return _create_batch_locked(items, idempotency_key)
+    except LockNotAcquired:
+        raise LockContention(retry_after_seconds=1) from None
+    except IntegrityError:
+        existing = _find_batch(idempotency_key, items)
+        if existing is not None:
+            return existing
+        raise
+
+
+def _create_batch_locked(items: list[CartItem], idempotency_key: str | None) -> BatchReserveResult:
+    now = timezone.now()
+    pairs = {(i.product_id, i.warehouse_id) for i in items}
+    pair_filter = Q()
+    for product_id, warehouse_id in pairs:
+        pair_filter |= Q(product_id=product_id, warehouse_id=warehouse_id)
+
+    with transaction.atomic():
+        # One statement, rows locked in Stock.id order: a consistent global
+        # order across all transactions, so overlapping carts can't deadlock.
+        stocks = {
+            (s.product_id, s.warehouse_id): s
+            for s in Stock.objects.select_for_update(of=("self",))
+            .select_related("product", "warehouse")
+            .filter(pair_filter)
+            .order_by("id")
+        }
+        missing = [i for i in items if (i.product_id, i.warehouse_id) not in stocks]
+        if missing:
+            raise NotFound(
+                "Product not available in this warehouse",
+                extra={"productId": missing[0].product_id, "warehouseId": missing[0].warehouse_id},
+            )
+
+        existing = _find_batch(idempotency_key, items)
+        if existing is not None:
+            return existing
+
+        held = {
+            (row["product_id"], row["warehouse_id"]): row["total"]
+            for row in _active_reservations(now)
+            .filter(pair_filter)
+            .values("product_id", "warehouse_id")
+            .annotate(total=Sum("quantity"))
+        }
+        for item in items:
+            pair = (item.product_id, item.warehouse_id)
+            available = stocks[pair].total_units - held.get(pair, 0)
+            if available < item.quantity:
+                error = InsufficientStock(available)
+                error.extra.update({"productId": item.product_id, "warehouseId": item.warehouse_id})
+                raise error
+
+        expires_at = now + timedelta(seconds=settings.RESERVATION_TTL_SECONDS)
+        reservations = Reservation.objects.bulk_create(
+            Reservation(
+                product=stocks[(i.product_id, i.warehouse_id)].product,
+                warehouse=stocks[(i.product_id, i.warehouse_id)].warehouse,
+                quantity=i.quantity,
+                status=Status.PENDING,
+                expires_at=expires_at,
+                idempotency_key=_batch_key(idempotency_key, n) if idempotency_key else None,
+            )
+            for n, i in enumerate(items)
+        )
+    logger.info("Reserved cart of %s line(s): %s", len(reservations), [r.id for r in reservations])
+    return BatchReserveResult(reservations, replayed=False)
 
 
 def confirm_reservation(reservation_id: str) -> Reservation:

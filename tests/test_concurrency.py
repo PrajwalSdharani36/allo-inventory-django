@@ -72,6 +72,46 @@ def test_row_lock_alone_prevents_oversell(make_stock, monkeypatch):
     assert services.available_units(stock.product_id, stock.warehouse_id) == 0
 
 
+@pytest.mark.parametrize("redis_layer", [True, False], ids=["redis+rowlock", "rowlock-only"])
+def test_overlapping_carts_never_deadlock_or_oversell(make_stock, monkeypatch, redis_layer):
+    """Half the carts are [A, B], half [B, A]. Taking locks in request order
+    would deadlock; global lock ordering must give exactly 5 full carts."""
+    if not redis_layer:
+        @contextmanager
+        def no_locks(names, ttl_ms):
+            yield
+
+        monkeypatch.setattr(services, "redis_locks", no_locks)
+
+    a, b = make_stock(total_units=5), make_stock(total_units=5)
+    line_a = {"productId": a.product_id, "warehouseId": a.warehouse_id, "quantity": 1}
+    line_b = {"productId": b.product_id, "warehouseId": b.warehouse_id, "quantity": 1}
+    n = 30
+    barrier = threading.Barrier(n)
+
+    def worker(i):
+        client = Client()
+        items = [line_a, line_b] if i % 2 else [line_b, line_a]
+        try:
+            barrier.wait()
+            for _ in range(300):
+                res = client.post("/api/reservations/batch", {"items": items}, content_type="application/json")
+                if res.status_code != 429:
+                    return res.status_code
+                time.sleep(0.005)
+            return 429
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=n) as pool:
+        results = Counter(pool.map(worker, range(n)))
+
+    assert results == Counter({201: 5, 409: 25}), results
+    assert services.available_units(a.product_id, a.warehouse_id) == 0
+    assert services.available_units(b.product_id, b.warehouse_id) == 0
+    assert Reservation.objects.count() == 10
+
+
 def test_confirm_waits_for_row_lock_and_sees_committed_status(make_stock):
     """Deterministic version of the double-confirm race.
 

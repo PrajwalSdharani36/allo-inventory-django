@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 import secrets
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from typing import Iterator
 
 import redis
@@ -77,3 +77,18 @@ def redis_lock(name: str, ttl_ms: int) -> Iterator[bool]:
         except redis.RedisError:
             # The lock expires on its own after ttl_ms.
             logger.warning("Failed to release %s; it will expire on its own", key, exc_info=True)
+
+
+@contextmanager
+def redis_locks(names: list[str], ttl_ms: int) -> Iterator[None]:
+    """Hold several locks at once, acquired in sorted order.
+
+    A global acquisition order means two requests that need overlapping
+    locks can't each hold one and wait for the other. If any lock is busy,
+    the ones already taken are released (in reverse order) and
+    LockNotAcquired propagates.
+    """
+    with ExitStack() as stack:
+        for name in sorted(names):
+            stack.enter_context(redis_lock(name, ttl_ms))
+        yield
