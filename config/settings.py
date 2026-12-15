@@ -46,6 +46,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "inventory.middleware.RequestIdMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -91,9 +92,7 @@ REDIS_URL = env("REDIS_URL", default="redis://localhost:6379/0")
 RESERVATION_TTL_SECONDS = env("RESERVATION_TTL_SECONDS")
 LOCK_TTL_MS = env("LOCK_TTL_MS")
 # Idempotency responses live slightly longer than a reservation can.
-IDEMPOTENCY_TTL_SECONDS = env.int(
-    "IDEMPOTENCY_TTL_SECONDS", default=RESERVATION_TTL_SECONDS + 60
-)
+IDEMPOTENCY_TTL_SECONDS = env.int("IDEMPOTENCY_TTL_SECONDS", default=RESERVATION_TTL_SECONDS + 60)
 CRON_SECRET = env("CRON_SECRET")
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -112,9 +111,7 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
-    "staticfiles": {
-        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
-    },
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
 }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -133,8 +130,7 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "Allo Inventory API",
     "DESCRIPTION": (
-        "Multi-warehouse inventory reservation API. Django port of "
-        "https://github.com/PrajwalSdharani36/allo-inventory"
+        "Multi-warehouse inventory reservation API. Django port of https://github.com/PrajwalSdharani36/allo-inventory"
     ),
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
@@ -144,9 +140,7 @@ SPECTACULAR_SETTINGS = {
         {"name": "cron", "description": "Housekeeping"},
     ],
     # Lets the Swagger "Authorize" button send `Authorization: Bearer <CRON_SECRET>`.
-    "APPEND_COMPONENTS": {
-        "securitySchemes": {"CronSecret": {"type": "http", "scheme": "bearer"}}
-    },
+    "APPEND_COMPONENTS": {"securitySchemes": {"CronSecret": {"type": "http", "scheme": "bearer"}}},
     "SWAGGER_UI_SETTINGS": {"persistAuthorization": True},
     "SWAGGER_UI_DIST": "SIDECAR",
     "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
@@ -170,6 +164,12 @@ SILENCED_SYSTEM_CHECKS = ["security.W021"]
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "loggers": {"inventory": {"handlers": ["console"], "level": "INFO"}},
+    "filters": {"request_id": {"()": "inventory.middleware.RequestIdLogFilter"}},
+    "formatters": {
+        "default": {"format": "%(asctime)s %(levelname)s %(name)s [req=%(request_id)s] %(message)s"},
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "filters": ["request_id"], "formatter": "default"},
+    },
+    "loggers": {"inventory": {"handlers": ["console"], "level": env("LOG_LEVEL", default="INFO")}},
 }
