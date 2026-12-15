@@ -140,9 +140,19 @@ SPECTACULAR_SETTINGS = {
 }
 
 if not DEBUG:
+    # Render terminates TLS at its proxy and forwards X-Forwarded-Proto.
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+    # Off by default so a local DEBUG=False run over plain http still works;
+    # render.yaml turns both on.
+    SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=False)
+    SECURE_REDIRECT_EXEMPT = [r"^api/health$"]  # platform health checks use plain http
+    SECURE_HSTS_SECONDS = env.int("SECURE_HSTS_SECONDS", default=0)
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = SECURE_HSTS_SECONDS > 0
+
+# HSTS preload is a commitment for a domain you own; not for *.onrender.com.
+SILENCED_SYSTEM_CHECKS = ["security.W021"]
 
 LOGGING = {
     "version": 1,

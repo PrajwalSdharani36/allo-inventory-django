@@ -1,0 +1,37 @@
+# Render Blueprint: New > Blueprint > pick this repo.
+# Postgres comes from Neon and Redis from Upstash (both free), so they are
+# not declared here; paste their URLs when Render asks for the sync:false vars.
+services:
+  - type: web
+    name: allo-inventory-django
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    # Free instances have no pre-deploy step, so migrations run in the build.
+    buildCommand: >-
+      pip install -r requirements.txt &&
+      python manage.py collectstatic --noinput &&
+      python manage.py migrate --noinput
+    startCommand: gunicorn config.wsgi --workers 2 --threads 4 --timeout 60 --bind 0.0.0.0:$PORT
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: DEBUG
+        value: "False"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+      - key: SECURE_SSL_REDIRECT
+        value: "True"
+      - key: SECURE_HSTS_SECONDS
+        value: "3600"
+      - key: RESERVATION_TTL_SECONDS
+        value: "600"
