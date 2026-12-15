@@ -16,16 +16,16 @@ class TimestampedModel(models.Model):
 class Product(TimestampedModel):
     name = models.CharField(max_length=255)
     sku = models.CharField(max_length=64, unique=True)
-    description = models.TextField(null=True, blank=True)
-    image_url = models.URLField(max_length=500, null=True, blank=True)
+    # Nullable (not "") on purpose: the API returns null here, exactly like the
+    # original Prisma schema, so clients see the same JSON.
+    description = models.TextField(null=True, blank=True)  # noqa: DJ001
+    image_url = models.URLField(max_length=500, null=True, blank=True)  # noqa: DJ001
     price_in_cents = models.IntegerField()
 
     class Meta:
         ordering = ["name"]
         constraints = [
-            models.CheckConstraint(
-                condition=Q(price_in_cents__gte=0), name="product_price_non_negative"
-            ),
+            models.CheckConstraint(condition=Q(price_in_cents__gte=0), name="product_price_non_negative"),
         ]
 
     def __str__(self) -> str:

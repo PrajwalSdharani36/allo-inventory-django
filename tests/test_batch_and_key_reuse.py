@@ -28,6 +28,7 @@ def cart_post(api):
 
 # ---------------------------------------------------------------- batch
 
+
 def test_batch_reserves_every_line(cart_post, make_stock):
     a, b = make_stock(total_units=5), make_stock(total_units=3)
 
@@ -67,7 +68,7 @@ def test_batch_unknown_pair_returns_404_naming_it(cart_post, make_stock):
 
 
 @pytest.mark.parametrize(
-    "items, field",
+    ("items", "field"),
     [
         ([], "items"),
         ("not-a-list", "items"),
@@ -123,6 +124,7 @@ def test_batch_key_reuse_with_different_cart_is_422(cart_post, make_stock, redis
 
 
 # ---------------------------------------------------------------- key reuse (single endpoints)
+
 
 @pytest.mark.parametrize("flush_cache", [False, True])
 def test_reserve_key_reuse_with_different_body_is_422(reserve, make_stock, redis_db, flush_cache):

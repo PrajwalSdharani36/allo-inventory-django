@@ -1,0 +1,22 @@
+[project]
+name = "allo-inventory-django"
+version = "1.1.0"
+description = "Concurrency-safe multi-warehouse inventory reservation API (Django + DRF)"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["inventory/migrations"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "DJ", "SIM", "C4", "RUF", "PT"]
+ignore = ["RUF012"]  # mutable class attrs are idiomatic in Django/DRF classes
+
+[tool.coverage.run]
+source = ["inventory", "config"]
+omit = ["*/migrations/*", "config/asgi.py", "config/wsgi.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

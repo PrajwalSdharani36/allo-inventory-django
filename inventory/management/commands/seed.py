@@ -76,7 +76,7 @@ class Command(BaseCommand):
         Stock.objects.bulk_create(
             Stock(product=products[sku], warehouse=wh, total_units=units, reserved_units=0)
             for sku, per_wh in STOCK.items()
-            for wh, units in zip(warehouses, per_wh)
+            for wh, units in zip(warehouses, per_wh, strict=True)
         )
         self.stdout.write(
             self.style.SUCCESS(

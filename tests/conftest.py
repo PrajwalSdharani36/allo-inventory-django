@@ -45,9 +45,7 @@ def api():
 def make_stock(db):
     def _make(total_units=10, product_name=None, warehouse_name=None):
         n = next(_seq)
-        product = Product.objects.create(
-            name=product_name or f"Product {n}", sku=f"SKU-{n}", price_in_cents=1000 + n
-        )
+        product = Product.objects.create(name=product_name or f"Product {n}", sku=f"SKU-{n}", price_in_cents=1000 + n)
         warehouse = Warehouse.objects.create(name=warehouse_name or f"Warehouse {n}", location="Test City")
         return Stock.objects.create(product=product, warehouse=warehouse, total_units=total_units)
 

@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone as dt_timezone
+from datetime import UTC, datetime
 
 from rest_framework import serializers
 
 
 def js_iso(value: datetime) -> str:
     """Format like JavaScript's Date.toISOString(): 2026-01-01T12:00:00.000Z."""
-    value = value.astimezone(dt_timezone.utc)
+    value = value.astimezone(UTC)
     return value.strftime("%Y-%m-%dT%H:%M:%S.") + f"{value.microsecond // 1000:03d}Z"
 
 
@@ -21,6 +21,7 @@ class JsDateTimeField(serializers.DateTimeField):
 # --------------------------------------------------------------------------
 # Input
 # --------------------------------------------------------------------------
+
 
 class StrictStringField(serializers.CharField):
     """Accept JSON strings only (DRF's CharField would coerce 123 -> "123")."""
@@ -80,6 +81,7 @@ class BatchReservationSerializer(serializers.Serializer):
 # --------------------------------------------------------------------------
 # Output
 # --------------------------------------------------------------------------
+
 
 class WarehouseSerializer(serializers.Serializer):
     id = serializers.CharField()

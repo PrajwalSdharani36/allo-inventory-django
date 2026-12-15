@@ -12,6 +12,7 @@ Status = Reservation.Status
 
 # ---------------------------------------------------------------- create
 
+
 def test_reserve_returns_201_with_reservation(reserve, stock):
     before = timezone.now()
     res = reserve(stock, quantity=2)
@@ -38,7 +39,7 @@ def test_reservation_ttl_is_configurable(reserve, stock, settings):
 
 
 @pytest.mark.parametrize(
-    "payload, field",
+    ("payload", "field"),
     [
         ({"warehouseId": "w", "quantity": 1}, "productId"),
         ({"productId": "", "warehouseId": "w", "quantity": 1}, "productId"),
@@ -141,6 +142,7 @@ def test_reserve_still_correct_when_redis_is_down(reserve, stock, settings):
 
 # ---------------------------------------------------------------- idempotency
 
+
 def test_reserve_idempotency_key_replays_without_side_effects(reserve, stock):
     first = reserve(stock, quantity=2, key="order-123")
     second = reserve(stock, quantity=2, key="order-123")
@@ -178,6 +180,7 @@ def test_idempotency_key_too_long_is_400(reserve, stock):
 
 # ---------------------------------------------------------------- get
 
+
 def test_get_reservation(api, reserve, stock):
     created = reserve(stock).json()
     res = api.get(f"/api/reservations/{created['id']}")
@@ -192,6 +195,7 @@ def test_get_unknown_reservation_returns_404(api):
 
 
 # ---------------------------------------------------------------- confirm
+
 
 def test_confirm_deducts_stock_permanently(api, reserve, stock):
     rid = reserve(stock, quantity=2).json()["id"]
@@ -272,6 +276,7 @@ def test_idempotency_keys_are_scoped_per_endpoint(api, reserve, stock):
 
 # ---------------------------------------------------------------- release
 
+
 def test_release_frees_stock(api, reserve, stock):
     rid = reserve(stock, quantity=5).json()["id"]
     assert services.available_units(stock.product_id, stock.warehouse_id) == 0
@@ -311,6 +316,7 @@ def test_release_unknown_returns_404(api):
 
 
 # ---------------------------------------------------------------- misc
+
 
 def test_wrong_method_returns_json_405(api):
     res = api.delete("/api/products")

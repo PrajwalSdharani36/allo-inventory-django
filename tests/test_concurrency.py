@@ -77,6 +77,7 @@ def test_overlapping_carts_never_deadlock_or_oversell(make_stock, monkeypatch, r
     """Half the carts are [A, B], half [B, A]. Taking locks in request order
     would deadlock; global lock ordering must give exactly 5 full carts."""
     if not redis_layer:
+
         @contextmanager
         def no_locks(names, ttl_ms):
             yield

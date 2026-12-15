@@ -31,9 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 def call(base: str, method: str, path: str, body: dict | None = None, timeout: float = 30) -> tuple[int, dict]:
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(
-        base + path, data=data, method=method, headers={"Content-Type": "application/json"}
-    )
+    req = urllib.request.Request(base + path, data=data, method=method, headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as res:
             return res.status, json.loads(res.read() or b"{}")
@@ -64,12 +62,18 @@ def availability(base: str, product_id: str, warehouse_id: str) -> dict:
     return next(s for s in product["stocks"] if s["warehouseId"] == warehouse_id)
 
 
+def fmt(stock: dict) -> str:
+    return f"total={stock['totalUnits']} reserved={stock['reservedUnits']} available={stock['availableUnits']}"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--requests", type=int, default=100)
     parser.add_argument("--units", type=int, default=5, help="units left when the burst starts")
-    parser.add_argument("--retries", type=int, default=0, help="retry a 429 up to N times (exponential backoff, full jitter)")
+    parser.add_argument(
+        "--retries", type=int, default=0, help="retry a 429 up to N times (exponential backoff, full jitter)"
+    )
     parser.add_argument("--keep", action="store_true", help="don't release reservations afterwards")
     args = parser.parse_args()
     base = args.base_url.rstrip("/")
@@ -92,7 +96,7 @@ def main() -> None:
 
     before = availability(base, pid, wid)
     print(f"Target   : {product['name']} @ {stock['warehouseName']}")
-    print(f"Before   : total={before['totalUnits']} reserved={before['reservedUnits']} available={before['availableUnits']}")
+    print(f"Before   : {fmt(before)}")
     print(f"Firing   : {args.requests} concurrent reserve requests (quantity 1 each, retries on 429: {args.retries})")
 
     barrier = threading.Barrier(args.requests)
@@ -133,7 +137,7 @@ def main() -> None:
     print(f"429 contention: {codes.get(429, 0)} final ({sum(seen_429.values())} 429 responses seen incl. retried)")
     other = {c: n for c, n in codes.items() if c not in (201, 409, 429)}
     print(f"other         : {other or 0}")
-    print(f"After    : total={after['totalUnits']} reserved={after['reservedUnits']} available={after['availableUnits']} (expected {expected_after})")
+    print(f"After    : {fmt(after)} (expected {expected_after})")
     print(f"OVERSELLS     : {oversells}")
 
     if not args.keep:

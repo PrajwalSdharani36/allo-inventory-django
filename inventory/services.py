@@ -50,6 +50,7 @@ Status = Reservation.Status
 # Availability
 # --------------------------------------------------------------------------
 
+
 def _active_reservations(now: datetime):
     return Reservation.objects.filter(status=Status.PENDING, expires_at__gt=now)
 
@@ -99,9 +100,7 @@ def list_products_with_availability() -> list[ProductAvailability]:
     )
     reserved = {
         (row["product_id"], row["warehouse_id"]): row["total"]
-        for row in _active_reservations(now)
-        .values("product_id", "warehouse_id")
-        .annotate(total=Sum("quantity"))
+        for row in _active_reservations(now).values("product_id", "warehouse_id").annotate(total=Sum("quantity"))
     }
 
     result = []
@@ -129,6 +128,7 @@ def list_warehouses():
 # Reservations
 # --------------------------------------------------------------------------
 
+
 @dataclass(frozen=True)
 class ReserveResult:
     reservation: Reservation
@@ -136,9 +136,7 @@ class ReserveResult:
 
 
 def get_reservation(reservation_id: str) -> Reservation:
-    reservation = (
-        Reservation.objects.select_related("product", "warehouse").filter(pk=reservation_id).first()
-    )
+    reservation = Reservation.objects.select_related("product", "warehouse").filter(pk=reservation_id).first()
     if reservation is None:
         raise NotFound("Not found")
     return reservation
@@ -237,6 +235,7 @@ def _create_reservation_locked(
 # Multi-item (cart) reservations
 # --------------------------------------------------------------------------
 
+
 @dataclass(frozen=True)
 class CartItem:
     product_id: str
@@ -269,7 +268,7 @@ def _find_batch(idempotency_key: str | None, items: list[CartItem]) -> BatchRese
     ordered = [found.get(k) for k in keys]
     if len(found) != len(items) or any(
         r is None or (r.product_id, r.warehouse_id, r.quantity) != (i.product_id, i.warehouse_id, i.quantity)
-        for r, i in zip(ordered, items)
+        for r, i in zip(ordered, items, strict=True)
     ):
         raise IdempotencyKeyReused()
     return BatchReserveResult(ordered, replayed=True)
