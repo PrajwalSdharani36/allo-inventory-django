@@ -13,6 +13,13 @@ traffic the API never sells more units than exist.
 - **Live API:** _LIVE_URL_
 - **Swagger UI:** _LIVE_URL_/api/docs
 
+**Highlights**
+- Never oversells: a Redis lock plus a PostgreSQL `SELECT … FOR UPDATE` row lock, proven by threaded tests against real Postgres and Redis, and by a load test that CI runs on every push.
+- Atomic **multi-item cart reservations** with deadlock-free global lock ordering.
+- **Idempotency-Key** support with request fingerprinting (replays get `X-Idempotent-Replayed`, misuse gets 422).
+- Lazy expiry: correctness never depends on the cron.
+- 74 tests at 95% coverage, ruff lint and format, a Docker image, and GitHub Actions CI (tests on Python 3.12 and 3.13, a Docker load test, a gitleaks secret scan).
+
 ---
 
 ## Architecture
@@ -59,6 +66,19 @@ inserted, all in one transaction. The database stays correct even when Layer 1 d
 Redis is down (the code then logs a warning and carries on with the row lock alone), the 8 s TTL
 runs out mid-request, or a second deployment points at a different Redis.
 
+### Carts: several items, all or nothing, no deadlocks
+
+`POST /api/reservations/batch` reserves every line of a cart, or none of them. With several rows to
+lock, ordering matters. If cart X locks A then B while cart Y locks B then A, each ends up waiting
+for the other: a deadlock. Both layers therefore lock in one **global order**. Redis locks are
+acquired sorted by name (any already taken are released if one is busy), and Stock rows are locked
+in a single `SELECT … FOR UPDATE … ORDER BY id`. `test_overlapping_carts_never_deadlock_or_oversell`
+fires 30 carts, half `[A, B]` and half `[B, A]`, with and without Redis. I also checked that this
+test catches the bug: locking rows in cart order instead produced **26 × HTTP 500 from Postgres
+deadlocks**.
+
+### Proof
+
 Both layers are tested on their own: `test_fifty_parallel_reserves_never_oversell` uses both, and
 `test_row_lock_alone_prevents_oversell` turns Redis off completely. I checked that the second test
 can actually fail. With `select_for_update()` removed, 50 threads sold **26 of 10 units** and the
@@ -93,6 +113,9 @@ The hold window is `RESERVATION_TTL_SECONDS` (default 600).
 - If the cache entry is gone (eviction, Redis restart), the `UNIQUE` `idempotency_key` column on
   Reservation is the backstop. The existing reservation is replayed instead of a duplicate being
   created or a 500 being returned.
+- Each key is **bound to a fingerprint of its request**. Reusing a key with a different body (another
+  product, quantity, cart or reservation) returns **422** instead of silently replaying an unrelated
+  response. Stripe's API uses the same rule. It is checked on both the Redis and the database path.
 - Errors (409, 429, …) are not cached, so a client can retry the same key and succeed once stock
   frees up.
 
@@ -102,13 +125,17 @@ The hold window is `RESERVATION_TTL_SECONDS` (default 600).
 |---|---|---|---|
 | GET | `/api/products` | 200: products with `totalUnits`, `reservedUnits`, `availableUnits` per warehouse | |
 | GET | `/api/warehouses` | 200 | |
-| POST | `/api/reservations` `{productId, warehouseId, quantity}` | 201 | 400 invalid body (quantity must be an integer from 1 to 10) · 404 product/warehouse/stock row not found · 409 `{error, available}` insufficient stock · 429 lock contention (`Retry-After: 1`) |
+| POST | `/api/reservations` `{productId, warehouseId, quantity}` | 201 | 400 invalid body (quantity must be an integer from 1 to 10) · 404 product/warehouse/stock row not found · 409 `{error, available}` insufficient stock · 422 Idempotency-Key reused with a different body · 429 lock contention (`Retry-After: 1`) |
+| POST | `/api/reservations/batch` `{items: [{productId, warehouseId, quantity}, …]}` | 201 `{reservations: […]}`, all or nothing | 400 (1–20 distinct lines) · 404 / 409 naming the failing `productId`/`warehouseId` · 422 · 429 |
 | GET | `/api/reservations/{id}` | 200 | 404 |
-| POST | `/api/reservations/{id}/confirm` | 200 (deducts `totalUnits`) | 404 · 409 not PENDING · 410 expired (now RELEASED) |
+| POST | `/api/reservations/{id}/confirm` | 200 (deducts `totalUnits`) | 404 · 409 not PENDING · 410 expired (now RELEASED) · 422 key reused |
 | POST | `/api/reservations/{id}/release` | 200 (also if already RELEASED) | 404 · 409 already CONFIRMED |
 | GET | `/api/cron/expire` | 200 `{releasedCount, ranAt}` | 401 without `Authorization: Bearer <CRON_SECRET>` |
 | GET | `/api/docs` · `/api/schema` | Swagger UI · OpenAPI 3 | |
 | GET | `/api/health` | 200 (Render health check) | |
+
+Every response carries an `X-Request-ID` (an incoming one is reused), and every log line is tagged
+with it, so one request can be traced through the logs.
 
 Errors always look like `{"error": "..."}`. A 400 also carries
 `details: {formErrors, fieldErrors}`, the same shape Zod's `flatten()` produced in the original.
@@ -138,10 +165,14 @@ Open http://127.0.0.1:8000/api/docs. The admin is at `/admin` after
 
 SQLite is deliberately not supported, because it has no `SELECT … FOR UPDATE`.
 
+To run the API itself in a container too: `docker compose --profile app up -d --build`, then
+`docker compose exec app python manage.py seed`.
+
 ## Tests
 
 ```powershell
-pytest            # 53 tests; Postgres + Redis from docker compose must be running
+pytest --cov                          # 74 tests, 95% coverage; needs the compose services running
+ruff check . ; ruff format --check .  # lint + formatting
 ```
 
 The suite covers every endpoint and every status code above, lazy expiry, 410-on-expired confirm,
@@ -151,6 +182,7 @@ that use real threads against real Postgres and Redis (`transaction=True`):
 - 50 parallel reserves on stock of 10 (retrying on 429): exactly **10 × 201, 40 × 409**, available = 0
 - the same with the Redis lock disabled (row lock alone)
 - a double confirm while the row lock is held: one 200, one 409, stock deducted once
+- 30 overlapping carts (`[A, B]` vs `[B, A]`) with and without Redis: no deadlocks, no oversell
 
 Tests use Redis logical DB 15, so they never wipe your dev data.
 
@@ -205,8 +237,10 @@ _LIVE_LOAD_TEST_
 - **Render** web service from `render.yaml` (gunicorn + WhiteNoise; migrations run in the build).
 - **Neon** Postgres: use the **direct** (non-pooled) connection string as `DATABASE_URL`.
 - **Upstash** Redis: the `rediss://default:…@….upstash.io:6379` URL as `REDIS_URL`.
-- **GitHub Actions**: `ci.yml` runs migrations, deploy checks, schema validation, the full test
-  suite on Postgres 16 + Redis 7, and a gitleaks secret scan. `expire-cron.yml` calls
+- **GitHub Actions**: `ci.yml` runs ruff, then migrations, Django deploy checks, OpenAPI schema
+  validation and the full test suite (coverage of at least 90%) on Postgres 16 + Redis 7 for Python
+  3.12 and 3.13. It also builds the Docker image, runs it, and fires `load_test.py` at it, failing on
+  any oversell. Finally it runs a full-history gitleaks secret scan. `expire-cron.yml` calls
   `/api/cron/expire` every 5 minutes using the repo variable `APP_URL` and the secret `CRON_SECRET`.
 
 Environment variables are listed in [`.env.example`](.env.example).
@@ -228,9 +262,14 @@ Behaviour matches the original except for these fixes:
 7. **Malformed JSON** returns 400 instead of 500.
 8. `/api/products` runs 3 queries in total instead of one aggregate per stock row.
 
+**Added beyond the original:** cart (batch) reservations, request fingerprinting for idempotency
+keys, request IDs, a Docker image, and [`AGENTS.md`](AGENTS.md) (conventions for AI coding agents
+working in this repo).
+
 The original's Next.js storefront pages are not ported. This repository is the backend API only.
 
 ## Stack
 
 Python 3.12+ · Django 6.1 · Django REST Framework 3.18 · psycopg 3 · redis-py 8 · drf-spectacular ·
-django-environ · gunicorn · WhiteNoise · pytest + pytest-django · PostgreSQL 16 · Redis 7
+django-environ · gunicorn · WhiteNoise · pytest + pytest-django + pytest-cov · ruff · Docker ·
+GitHub Actions · PostgreSQL 16 · Redis 7
