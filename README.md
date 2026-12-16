@@ -10,8 +10,11 @@ traffic the API never sells more units than exist.
 > the original Next.js + Prisma + Neon + Upstash version. Paths, JSON field names (camelCase) and
 > status codes are unchanged, so this is a drop-in replacement for the original API.
 
-- **Live API:** _LIVE_URL_
-- **Swagger UI:** _LIVE_URL_/api/docs
+- **Live API:** https://allo-inventory-django.onrender.com
+- **Swagger UI:** https://allo-inventory-django.onrender.com/api/docs (try every endpoint in the browser)
+
+> Hosted on Render's free tier: the first request after ~15 idle minutes takes up to a minute
+> while the instance wakes up.
 
 **Highlights**
 - Never oversells: a Redis lock plus a PostgreSQL `SELECT … FOR UPDATE` row lock, proven by threaded tests against real Postgres and Redis, and by a load test that CI runs on every push.
@@ -245,7 +248,23 @@ After    : total=5 reserved=5 available=0 (expected 0)
 OVERSELLS     : 0
 ```
 
-_LIVE_LOAD_TEST_
+**Against the live deployment** (Render free instance + Neon Postgres + Render Key Value), with
+the same 100 concurrent requests for the last 5 units, sent from a browser:
+
+```
+Target   : Apple AirPods Pro (2nd Gen) @ Bangalore South
+Before   : total=5 reserved=0 available=5
+Firing   : 100 concurrent reserve requests (quantity 1 each, retries on 429: 20)
+201 successes : 5
+409 sold out  : 46
+429 contention: 49 final (1543 429 responses seen incl. retried)
+other         : 0
+After    : total=5 reserved=5 available=0 (expected 0)
+OVERSELLS     : 0
+```
+
+The free instance has 0.1 CPU, so many clients run out of retries while waiting for the lock. That's
+the 429s doing their job: the requests are turned away early instead of piling up on the database.
 
 ## Deployment (all free tiers)
 
