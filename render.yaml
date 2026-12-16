@@ -15,7 +15,8 @@ services:
       pip install -r requirements.txt &&
       python manage.py collectstatic --noinput &&
       python manage.py migrate --noinput &&
-      python manage.py seed --if-empty
+      python manage.py seed --if-empty &&
+      python manage.py ensure_superuser
     startCommand: gunicorn config.wsgi --workers 2 --threads 4 --timeout 60 --bind 0.0.0.0:$PORT
     healthCheckPath: /api/health
     autoDeploy: true
@@ -39,6 +40,9 @@ services:
         value: "True"
       - key: SECURE_HSTS_SECONDS
         value: "3600"
+      # Admin account for /admin, created on the next deploy (see ensure_superuser).
+      # Set DJANGO_SUPERUSER_USERNAME, DJANGO_SUPERUSER_EMAIL and
+      # DJANGO_SUPERUSER_PASSWORD in the Render dashboard; never commit them.
       - key: RESERVATION_TTL_SECONDS
         value: "600"
 
