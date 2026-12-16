@@ -33,7 +33,7 @@ flowchart LR
         V <-->|Idempotency-Key cache| I[idempotency.py]
     end
 
-    S -->|"1 · SET lock:reserve:{p}:{w} NX PX 8000<br/>Lua compare-and-delete"| R[(Redis<br/>Upstash)]
+    S -->|"1 · SET lock:reserve:{p}:{w} NX PX 8000<br/>Lua compare-and-delete"| R[(Redis<br/>Render Key Value)]
     I -->|"idem:reserve:{key}<br/>idem:confirm:{key}"| R
     S -->|"2 · BEGIN; SELECT … FOR UPDATE<br/>on Stock row; INSERT; COMMIT"| P[(PostgreSQL<br/>Neon)]
 
@@ -251,7 +251,9 @@ _LIVE_LOAD_TEST_
 
 - **Render** web service from `render.yaml` (gunicorn + WhiteNoise; migrations run in the build).
 - **Neon** Postgres: use the **direct** (non-pooled) connection string as `DATABASE_URL`.
-- **Upstash** Redis: the `rediss://default:…@….upstash.io:6379` URL as `REDIS_URL`.
+- **Render Key Value** (free, Redis-compatible) is declared in `render.yaml` and wired into
+  `REDIS_URL` automatically over Render's private network. Upstash also works: set `REDIS_URL` to its
+  `rediss://default:…@….upstash.io:6379` URL instead.
 - **GitHub Actions**: `ci.yml` runs ruff, then migrations, Django deploy checks, OpenAPI schema
   validation and the full test suite (coverage of at least 90%) on Postgres 16 + Redis 7 for Python
   3.12 and 3.13. It also builds the Docker image, runs it, and fires `load_test.py` at it, failing on

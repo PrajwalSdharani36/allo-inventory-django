@@ -1,6 +1,7 @@
 # Render Blueprint: New > Blueprint > pick this repo.
-# Postgres comes from Neon and Redis from Upstash (both free), so they are
-# not declared here; paste their URLs when Render asks for the sync:false vars.
+# Postgres comes from Neon (free): paste its URL when Render asks for DATABASE_URL.
+# Redis is Render's own free Key Value instance, wired in automatically below
+# (internal network only, so no password ever needs copying).
 services:
   - type: web
     name: allo-inventory-django
@@ -28,7 +29,10 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: REDIS_URL
-        sync: false
+        fromService:
+          type: keyvalue
+          name: allo-inventory-kv
+          property: connectionString
       - key: CRON_SECRET
         sync: false
       - key: SECURE_SSL_REDIRECT
@@ -37,3 +41,13 @@ services:
         value: "3600"
       - key: RESERVATION_TTL_SECONDS
         value: "600"
+
+  # Locks and idempotency keys only live for minutes, so the free in-memory
+  # instance (25 MB, no persistence) is enough. Losing it on a restart is
+  # safe: Postgres row locks keep reservations correct without Redis.
+  - type: keyvalue
+    name: allo-inventory-kv
+    plan: free
+    region: singapore
+    maxmemoryPolicy: volatile-ttl
+    ipAllowList: []  # internal network only
