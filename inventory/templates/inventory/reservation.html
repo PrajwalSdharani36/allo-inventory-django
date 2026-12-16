@@ -1,0 +1,19 @@
+{% extends "inventory/base.html" %}
+{% load static %}
+{% block title %}Reservation · Allo Inventory{% endblock %}
+
+{% block content %}
+<div class="narrow" id="root" data-reservation-id="{{ reservation_id }}">
+  <a href="/" class="back">← products</a>
+  <div id="view">
+    <div class="skeleton" style="height:24px;width:160px;margin-bottom:24px"></div>
+    <div class="skeleton" style="height:192px;margin-bottom:16px"></div>
+    <div class="skeleton" style="height:48px"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'inventory/common.js' %}"></script>
+<script src="{% static 'inventory/reservation.js' %}"></script>
+{% endblock %}

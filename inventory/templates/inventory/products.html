@@ -1,0 +1,47 @@
+{% extends "inventory/base.html" %}
+{% load static %}
+{% block title %}Products · Allo Inventory{% endblock %}
+
+{% block content %}
+<div class="wrap">
+  <div class="page-head">
+    <div>
+      <p class="eyebrow">catalog</p>
+      <h1>Products</h1>
+      <p class="sub">Live stock across all warehouses. A reservation holds stock for {{ ttl_minutes }} minutes.</p>
+    </div>
+    <p class="mono" style="color: rgba(255,255,255,.2); font-size: 12px; margin: 0" id="count"></p>
+  </div>
+
+  <section class="demo" aria-labelledby="demo-title">
+    <div>
+      <p class="eyebrow">live concurrency demo</p>
+      <h3 id="demo-title">Try to oversell it</h3>
+      <p>
+        Pick a product, then send a crowd of buyers at it all at once, each asking for 1 unit.
+        The API should sell exactly what is in stock and refuse everyone else. It holds the line
+        with a Redis lock plus a PostgreSQL <span class="mono">SELECT … FOR UPDATE</span> row lock.
+        The demo releases its holds afterwards, so stock goes back to normal.
+      </p>
+      <div class="controls">
+        <label for="demo-stock" class="mono" style="font-size:12px;color:rgba(255,255,255,.4)">target</label>
+        <select id="demo-stock" disabled><option>Loading…</option></select>
+        <button class="btn lg" id="demo-run" disabled>Send 50 buyers</button>
+      </div>
+    </div>
+    <pre id="demo-out" aria-live="polite">Results appear here.</pre>
+  </section>
+
+  <div id="grid" class="grid" aria-live="polite">
+    {% for _ in skeleton %}
+      <div class="card"><div class="img skeleton"></div><div class="body"><div class="skeleton" style="height:18px;width:70%;margin-bottom:10px"></div><div class="skeleton" style="height:14px;width:45%;margin-bottom:18px"></div><div class="skeleton" style="height:40px"></div></div></div>
+    {% endfor %}
+  </div>
+  <p id="wake" class="wake center" hidden>Waking up the free server. The first request can take up to a minute…</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'inventory/common.js' %}"></script>
+<script src="{% static 'inventory/products.js' %}"></script>
+{% endblock %}

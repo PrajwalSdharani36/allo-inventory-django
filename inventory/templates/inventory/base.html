@@ -1,0 +1,40 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Allo · Inventory{% endblock %}</title>
+  <meta name="description" content="Multi-warehouse inventory and reservation platform. Django REST Framework, PostgreSQL row locks and Redis locks.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Syne:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="{% static 'inventory/site.css' %}">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a href="/" class="brand" aria-label="Allo inventory home">
+        <span class="logo">A</span>
+        <b>allo</b>
+        <span>inventory</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="/">products</a>
+        <a href="/api/docs">api docs</a>
+        <a href="https://github.com/PrajwalSdharani36/allo-inventory-django" target="_blank" rel="noopener">github</a>
+        <span class="live"><span class="dot green pulse"></span>live</span>
+      </nav>
+    </div>
+  </header>
+
+  <main>{% block content %}{% endblock %}</main>
+
+  <footer class="foot">
+    <div class="wrap">
+      <span>Django REST Framework · PostgreSQL row locks · Redis locks · idempotency keys</span>
+      <span><a href="/api/docs">Swagger UI</a> · <a href="https://github.com/PrajwalSdharani36/allo-inventory-django" target="_blank" rel="noopener">source</a></span>
+    </div>
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

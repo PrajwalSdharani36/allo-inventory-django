@@ -10,7 +10,7 @@ traffic the API never sells more units than exist.
 > the original Next.js + Prisma + Neon + Upstash version. Paths, JSON field names (camelCase) and
 > status codes are unchanged, so this is a drop-in replacement for the original API.
 
-- **Live API:** https://allo-inventory-django.onrender.com
+- **Live site:** https://allo-inventory-django.onrender.com (storefront plus a live "try to oversell it" demo)
 - **Swagger UI:** https://allo-inventory-django.onrender.com/api/docs (try every endpoint in the browser)
 
 > Hosted on Render's free tier: the first request after ~15 idle minutes takes up to a minute
@@ -24,6 +24,20 @@ traffic the API never sells more units than exist.
 - 82 tests at 95% coverage, ruff lint and format, a Docker image, and GitHub Actions CI (tests on Python 3.12 and 3.13, a Docker load test, a gitleaks secret scan).
 
 ---
+
+## The website
+
+The storefront has the same pages and paths as the original Next.js app, served by Django templates
+plus plain JavaScript (no build step) that call the JSON API:
+
+- **`/`** lists products with live stock per warehouse. **Reserve** holds one unit and opens checkout.
+  It also has a **live concurrency demo**: pick a product and send 50 buyers at it at once. The page
+  shows how many sold, how many got "sold out" (409) or "busy, retry" (429), and that **nothing was
+  oversold**. It then releases its holds.
+- **`/reservation/<id>`** shows a 10-minute countdown, **Confirm purchase** (permanently deducts
+  stock) and **Cancel** (releases the hold). Expired holds return 410 and show as expired.
+
+Every element is built with `textContent`, so data from the API can never inject HTML.
 
 ## Architecture
 
@@ -298,11 +312,11 @@ Behaviour matches the original except for these fixes:
 7. **Malformed JSON** returns 400 instead of 500.
 8. `/api/products` runs 3 queries in total instead of one aggregate per stock row.
 
-**Added beyond the original:** cart (batch) reservations, request fingerprinting for idempotency
+**Added beyond the original:** the live oversell demo on the storefront, cart (batch) reservations, request fingerprinting for idempotency
 keys, request IDs, a Docker image, and [`AGENTS.md`](AGENTS.md) (conventions for AI coding agents
 working in this repo).
 
-The original's Next.js storefront pages are not ported. This repository is the backend API only.
+The original's storefront pages (`/` and `/reservation/<id>`) are ported as Django templates with plain JavaScript.
 
 ## Stack
 
